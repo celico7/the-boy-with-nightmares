@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -14,7 +15,8 @@ public enum TwistEffects
     Screamer = 1 << 1,            // flash noir/blanc (+ son optionnel)
     InvertControls = 1 << 2,      // isInverted = true pendant X secondes
     SlowMotion = 1 << 3,          // Time.timeScale réduit pendant X secondes
-    RandomGameplayTwist = 1 << 4  // tire au hasard entre inversion et ralenti
+    RandomGameplayTwist = 1 << 4, // tire au hasard entre inversion et ralenti
+    BlurredVision = 1 << 5
 }
 
 /// <summary>
@@ -42,6 +44,10 @@ public class TwistSettings
     [Header("Inversion des touches")]
     [Tooltip("Durée (s réelles) pendant laquelle les touches sont inversées.")]
     public float invertDuration = 3f;
+    public bool invertJumpAndSlide = false;
+
+    [Header("Vision brouillée")]
+    [Min(0.1f)] public float blurDuration = 0.75f;
 
     [Header("Ralenti")]
     [Tooltip("Durée (s réelles) du ralenti.")]
@@ -88,6 +94,17 @@ public class TwistManager : MonoBehaviour
     [Tooltip("Son optionnel joué au déclenchement.")]
     [SerializeField] private AudioSource screamerAudio;
 
+    [Header("Twists du parcours infini")]
+    [SerializeField] private Volume blurVolume;
+    [SerializeField] private VisionBlur visionBlur;
+    [Tooltip("Chaque entrée est un ticket. Dupliquer un effet le rend plus fréquent.")]
+    [SerializeField] private TwistEffects[] runTwistTickets =
+    {
+        TwistEffects.BlurredVision, TwistEffects.BlurredVision, TwistEffects.BlurredVision,
+        TwistEffects.SlowMotion, TwistEffects.SlowMotion, TwistEffects.SlowMotion,
+        TwistEffects.Screamer, TwistEffects.Screamer, TwistEffects.InvertControls
+    };
+
     private float defaultFixedDelta;
     private Color lightBackgroundColor;
     private Color[] originalSpriteColors;
@@ -99,6 +116,13 @@ public class TwistManager : MonoBehaviour
     private Coroutine screamerRoutine;
     private Coroutine invertRoutine;
     private Coroutine slowRoutine;
+    private Coroutine blurRoutine;
+    private readonly List<TwistEffects> remainingTickets = new();
+    private TwistEffects lastRunTwist;
+    private string gameplayCue;
+    private float cueUntil;
+
+    public string GameplayCue => RunPause.UnscaledTime < cueUntil ? gameplayCue : "";
 
     private void Awake()
     {
@@ -130,6 +154,7 @@ public class TwistManager : MonoBehaviour
         }
 
         if (darkVolume != null) darkVolume.weight = 0f;
+        if (blurVolume != null) blurVolume.weight = 0f;
         if (screamerPanel != null) screamerPanel.color = Color.clear;
     }
 
@@ -164,10 +189,55 @@ public class TwistManager : MonoBehaviour
             effects |= UnityEngine.Random.value < 0.5f ? TwistEffects.InvertControls : TwistEffects.SlowMotion;
 
         if (Has(effects, TwistEffects.InvertControls))
-            InvertControls(settings.invertDuration);
+        {
+            InvertControls(settings.invertDuration, settings.invertJumpAndSlide);
+            gameplayCue = settings.invertJumpAndSlide ? "Touches inversées · Bas saute · Haut glisse" : "Gauche et droite inversées";
+            cueUntil = RunPause.UnscaledTime + settings.invertDuration;
+        }
 
         if (Has(effects, TwistEffects.SlowMotion))
-            SlowMotion(settings.slowMotionDuration, settings.slowMotionScale);
+        {
+            SlowMotion(settings.slowMotionDuration, settings.slowMotionScale, 0.18f);
+            gameplayCue = "Ralenti";
+            cueUntil = RunPause.UnscaledTime + settings.slowMotionDuration + 0.18f;
+        }
+
+        if (Has(effects, TwistEffects.BlurredVision))
+        {
+            if (blurRoutine != null) StopCoroutine(blurRoutine);
+            if (blurVolume != null || visionBlur != null)
+                blurRoutine = StartCoroutine(BlurVision(settings.blurDuration));
+            gameplayCue = "Vision brouillée";
+            cueUntil = RunPause.UnscaledTime + settings.blurDuration;
+        }
+    }
+
+    public TwistEffects DrawRunTwist()
+    {
+        if (runTwistTickets.Length == 0) return TwistEffects.None;
+
+        List<TwistEffects> eligible = remainingTickets.FindAll(effect => effect != lastRunTwist);
+        if (eligible.Count == 0)
+        {
+            remainingTickets.Clear();
+            remainingTickets.AddRange(runTwistTickets);
+            eligible = remainingTickets.FindAll(effect => effect != lastRunTwist);
+        }
+
+        List<TwistEffects> pool = eligible.Count > 0 ? eligible : remainingTickets;
+        lastRunTwist = pool[UnityEngine.Random.Range(0, pool.Count)];
+        remainingTickets.Remove(lastRunTwist);
+        return lastRunTwist;
+    }
+
+    private IEnumerator BlurVision(float duration)
+    {
+        if (blurVolume != null) blurVolume.weight = 1f;
+        visionBlur?.Show(true);
+        yield return RunPause.Wait(duration);
+        if (blurVolume != null) blurVolume.weight = 0f;
+        visionBlur?.Show(false);
+        blurRoutine = null;
     }
 
     private static bool Has(TwistEffects value, TwistEffects flag) => (value & flag) != 0;
@@ -182,9 +252,19 @@ public class TwistManager : MonoBehaviour
         screamerRoutine = null;
         invertRoutine = null;
         slowRoutine = null;
+        blurRoutine = null;
+        if (blurVolume != null) blurVolume.weight = 0f;
+        visionBlur?.Show(false);
+        remainingTickets.Clear();
+        lastRunTwist = TwistEffects.None;
+        cueUntil = 0f;
 
         SetTimeScale(1f);
-        if (player != null) player.isInverted = false;
+        if (player != null)
+        {
+            player.isInverted = false;
+            player.AreVerticalControlsInverted = false;
+        }
 
         if (screamerAudio != null) screamerAudio.Stop();
         if (screamerPanel != null) screamerPanel.color = Color.clear;
@@ -213,7 +293,7 @@ public class TwistManager : MonoBehaviour
 
         if (target > 0f && revertAfter > 0f)
         {
-            yield return new WaitForSecondsRealtime(revertAfter);
+            yield return RunPause.Wait(revertAfter);
             yield return FadeAmbiance(0f, fadeOutTime);
         }
 
@@ -227,7 +307,7 @@ public class TwistManager : MonoBehaviour
 
         while (fadeTime > 0f && t < fadeTime)
         {
-            t += Time.unscaledDeltaTime;
+            t += RunPause.UnscaledDeltaTime;
             ApplyAmbiance(Mathf.Lerp(from, target, t / fadeTime));
             yield return null;
         }
@@ -285,7 +365,7 @@ public class TwistManager : MonoBehaviour
         foreach (Color c in colors)
         {
             screamerPanel.color = c;
-            yield return new WaitForSecondsRealtime(step);
+            yield return RunPause.Wait(step);
         }
 
         screamerPanel.color = Color.clear;
@@ -295,39 +375,42 @@ public class TwistManager : MonoBehaviour
     // ------------------------------------------------------------------
     // Twists de gameplay
     // ------------------------------------------------------------------
-    public void InvertControls(float duration)
+    public void InvertControls(float duration, bool vertical = false)
     {
         if (player == null) return;
         if (invertRoutine != null) StopCoroutine(invertRoutine); // on relance le chrono
-        invertRoutine = StartCoroutine(InvertRoutineCo(duration));
+        invertRoutine = StartCoroutine(InvertRoutineCo(duration, vertical));
     }
 
-    private IEnumerator InvertRoutineCo(float duration)
+    private IEnumerator InvertRoutineCo(float duration, bool vertical)
     {
-        player.isInverted = true;
-        yield return new WaitForSecondsRealtime(duration);
+        player.isInverted = !vertical;
+        player.AreVerticalControlsInverted = vertical;
+        yield return RunPause.Wait(duration);
         player.isInverted = false;
+        player.AreVerticalControlsInverted = false;
         invertRoutine = null;
     }
 
-    public void SlowMotion(float duration, float scale)
+    public void SlowMotion(float duration, float scale, float easeOut = 0.4f)
     {
         if (slowRoutine != null) StopCoroutine(slowRoutine);
-        slowRoutine = StartCoroutine(SlowMotionRoutine(duration, Mathf.Clamp(scale, 0.05f, 1f)));
+        slowRoutine = StartCoroutine(SlowMotionRoutine(duration, Mathf.Clamp(scale, 0.05f, 1f), easeOut));
     }
 
-    private IEnumerator SlowMotionRoutine(float duration, float scale)
+    private IEnumerator SlowMotionRoutine(float duration, float scale, float easeOut)
     {
         SetTimeScale(scale);
-        yield return new WaitForSecondsRealtime(duration);
+        yield return RunPause.Wait(duration);
 
-        // Retour progressif à la vitesse normale (0,4 s) pour ne pas être brutal.
-        const float easeOut = 0.4f;
         float t = 0f;
         while (t < easeOut)
         {
-            t += Time.unscaledDeltaTime;
-            SetTimeScale(Mathf.Lerp(scale, 1f, t / easeOut));
+            if (!RunPause.IsPaused)
+            {
+                t += RunPause.UnscaledDeltaTime;
+                SetTimeScale(Mathf.Lerp(scale, 1f, t / easeOut));
+            }
             yield return null;
         }
 

@@ -25,6 +25,9 @@ public class TriggerZone : MonoBehaviour
 
     [Header("Twist déclenché")]
     [SerializeField] private TwistEffects effects = TwistEffects.None;
+    [Tooltip("Si la liste est remplie, un effet est tiré au hasard à chaque passage.")]
+    [SerializeField] private TwistEffects[] randomEffects;
+    [SerializeField] private bool useRunTwistPool;
     [Tooltip("Réglages propres à cette zone. Seuls ceux des effets cochés ci-dessus servent.")]
     [SerializeField] private TwistSettings settings = new TwistSettings();
 
@@ -76,10 +79,15 @@ public class TriggerZone : MonoBehaviour
         hasTriggered = true;
 
         if (GameManager.Instance != null)
-            GameManager.Instance.NotifyZoneReached(name, triggerAtMeters);
+            GameManager.Instance.NotifyZoneReached(name, GameManager.Instance.WorldXToMeters(transform.position.x));
 
-        if (effects != TwistEffects.None && TwistManager.Instance != null)
-            TwistManager.Instance.ExecuteTwist(effects, settings);
+        TwistEffects selection = randomEffects != null && randomEffects.Length > 0
+            ? randomEffects[Random.Range(0, randomEffects.Length)]
+            : effects;
+        if (useRunTwistPool && TwistManager.Instance != null)
+            selection = TwistManager.Instance.DrawRunTwist();
+        if (selection != TwistEffects.None && TwistManager.Instance != null)
+            TwistManager.Instance.ExecuteTwist(selection, settings);
 
         onTriggered?.Invoke();
     }
@@ -96,8 +104,9 @@ public class TriggerZone : MonoBehaviour
         Gizmos.DrawWireCube(box.bounds.center, box.bounds.size);
 
 #if UNITY_EDITOR
+        string positionLabel = placeAtMeters ? $"{triggerAtMeters} m" : "Position du déclencheur";
         UnityEditor.Handles.Label(box.bounds.center + Vector3.up * 2f,
-            $"{triggerAtMeters} m  |  {effects}");
+            $"{positionLabel}  |  {effects}");
 #endif
     }
 }

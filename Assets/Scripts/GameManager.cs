@@ -66,7 +66,7 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
-        float meters = (player.position.x - startX) / unitsPerMeter;
+        float meters = WorldXToMeters(player.position.x);
 
         // On garde la distance maximale : reculer ne fait pas baisser le score.
         if (meters > DistanceMeters)
@@ -99,6 +99,11 @@ public class GameManager : MonoBehaviour
     public float MetersToWorldX(float meters)
     {
         return startX + meters * unitsPerMeter;
+    }
+
+    public float WorldXToMeters(float worldX)
+    {
+        return (worldX - startX) / unitsPerMeter;
     }
 
     /// <summary>Appelé par les TriggerZone.</summary>

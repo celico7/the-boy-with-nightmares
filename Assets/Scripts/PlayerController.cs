@@ -54,6 +54,8 @@ public class PlayerController : MonoBehaviour
     // --- Etat public en lecture seule (utile pour animations / debug) ---
     public bool IsGrounded { get; private set; }
     public bool IsSliding { get; private set; }
+    public bool AreVerticalControlsInverted { get; set; }
+    public float RunSpeedMultiplier { get; set; } = 1f;
 
     // --- Composants ---
     private Rigidbody2D rb;
@@ -124,6 +126,7 @@ public class PlayerController : MonoBehaviour
 
     private void Update()
     {
+        if (RunPause.IsPaused) return;
         ReadInput(out bool jumpPressed, out bool slidePressed);
 
         IsGrounded = CheckGround();
@@ -152,7 +155,7 @@ public class PlayerController : MonoBehaviour
     {
         // Mouvement horizontal
         float vx = autoRun
-            ? runSpeed + moveInput * horizontalAdjustSpeed
+            ? runSpeed * RunSpeedMultiplier + moveInput * horizontalAdjustSpeed
             : moveInput * runSpeed;
 
         // Gravité ajustée pour un bon game feel
@@ -193,6 +196,8 @@ public class PlayerController : MonoBehaviour
     {
         if (IsSliding) EndSlide();
         isInverted = false;
+        AreVerticalControlsInverted = false;
+        RunSpeedMultiplier = 1f;
         coyoteCounter = 0f;
         jumpBufferCounter = 0f;
         moveInput = 0f;
@@ -210,15 +215,12 @@ public class PlayerController : MonoBehaviour
         slidePressed = slideAction.WasPressedThisFrame();
         jumpHeld = jumpAction.IsPressed();
 
-        if (isInverted)
-        {
-            dir = -dir; // inversion des directions
+        if (isInverted) dir = -dir;
 
-            if (invertJumpAndSlideToo)
-            {
-                (jumpPressed, slidePressed) = (slidePressed, jumpPressed);
-                jumpHeld = slideAction.IsPressed();
-            }
+        if (AreVerticalControlsInverted || (isInverted && invertJumpAndSlideToo))
+        {
+            (jumpPressed, slidePressed) = (slidePressed, jumpPressed);
+            jumpHeld = slideAction.IsPressed();
         }
 
         moveInput = dir;

@@ -68,6 +68,7 @@ public class RespawnManager : MonoBehaviour
 
     private void Update()
     {
+        if (RunPause.IsPaused) return;
         if (!IsDead && killBelowY && player.transform.position.y < killY)
             Kill();
     }
@@ -88,7 +89,7 @@ public class RespawnManager : MonoBehaviour
         player.SetFrozen(true);
 
         // Les durées sont en temps réel : elles restent correctes même si le jeu était en ralenti.
-        yield return new WaitForSecondsRealtime(deathPause);
+        yield return RunPause.Wait(deathPause);
         yield return Fade(0f, 1f);
 
         // --- Écran noir : on remet tout à zéro ---
@@ -117,7 +118,7 @@ public class RespawnManager : MonoBehaviour
         float t = 0f;
         while (t < fadeDuration)
         {
-            t += Time.unscaledDeltaTime;
+            t += RunPause.UnscaledDeltaTime;
             SetFadeAlpha(Mathf.Lerp(from, to, t / fadeDuration));
             yield return null;
         }
