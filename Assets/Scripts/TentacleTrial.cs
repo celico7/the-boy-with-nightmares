@@ -125,7 +125,7 @@ public sealed class TentacleTrial : MonoBehaviour
         if (HitsTaken >= hearts.Length)
         {
             instructions.text = "Rattrapé par le Kraken";
-            respawn.Kill();
+            respawn.Capture();
         }
         else
         {

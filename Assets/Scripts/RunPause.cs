@@ -25,6 +25,9 @@ public sealed class RunPause : MonoBehaviour
 
     public void Toggle()
     {
+        var respawn = RespawnManager.Instance;
+        if (respawn != null && respawn.IsAwaitingReplay) return;
+
         if (IsPaused)
         {
             Resume();

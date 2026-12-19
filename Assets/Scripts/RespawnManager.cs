@@ -4,9 +4,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// Gère la mort et le respawn au DÉBUT du niveau (pas de checkpoint).
-/// Séquence : le joueur est figé, courte pause, fondu au noir, remise à zéro du monde
-/// (twists, triggers, compteur de mètres, joueur), puis fondu inverse et reprise.
+/// Réinitialise la course après une mort ou après le bouton Rejouer en cas de capture.
 /// </summary>
 public class RespawnManager : MonoBehaviour
 {
@@ -18,6 +16,7 @@ public class RespawnManager : MonoBehaviour
     [SerializeField] private Transform spawnPoint;
     [Tooltip("Optionnel : Image UI noire plein écran (Raycast Target désactivé) pour le fondu.")]
     [SerializeField] private Image fadePanel;
+    [SerializeField] private GameOverScreen gameOverScreen;
 
     [Header("Timing")]
     [Tooltip("Pause (s) entre la mort et le début du fondu au noir.")]
@@ -31,6 +30,7 @@ public class RespawnManager : MonoBehaviour
     [SerializeField] private float killY = -15f;
 
     public bool IsDead { get; private set; }
+    public bool IsAwaitingReplay { get; private set; }
     public int Deaths { get; private set; }
 
     public event Action OnPlayerDied;
@@ -76,20 +76,51 @@ public class RespawnManager : MonoBehaviour
     /// <summary>Tue le joueur et lance la séquence de respawn. Sans effet s'il est déjà mort.</summary>
     public void Kill()
     {
-        if (IsDead) return;
+        if (BeginDeath()) StartCoroutine(RespawnRoutine(true));
+    }
+
+    public void Capture()
+    {
+        if (gameOverScreen == null)
+        {
+            Kill();
+            return;
+        }
+
+        if (!BeginDeath()) return;
+
+        IsAwaitingReplay = true;
+        var progress = GameManager.Instance;
+        float distance = progress != null
+            ? Mathf.Max(progress.DistanceMeters, progress.WorldXToMeters(playerBody.position.x))
+            : 0f;
+        gameOverScreen.Show(distance);
+    }
+
+    public void Replay()
+    {
+        if (!IsAwaitingReplay) return;
+
+        IsAwaitingReplay = false;
+        gameOverScreen.Hide();
+        StartCoroutine(RespawnRoutine(false));
+    }
+
+    private bool BeginDeath()
+    {
+        if (IsDead) return false;
 
         IsDead = true;
         Deaths++;
         OnPlayerDied?.Invoke();
-        StartCoroutine(RespawnRoutine());
+        player.SetFrozen(true);
+        return true;
     }
 
-    private IEnumerator RespawnRoutine()
+    private IEnumerator RespawnRoutine(bool waitBeforeFade)
     {
-        player.SetFrozen(true);
-
         // Les durées sont en temps réel : elles restent correctes même si le jeu était en ralenti.
-        yield return RunPause.Wait(deathPause);
+        if (waitBeforeFade) yield return RunPause.Wait(deathPause);
         yield return Fade(0f, 1f);
 
         // --- Écran noir : on remet tout à zéro ---
