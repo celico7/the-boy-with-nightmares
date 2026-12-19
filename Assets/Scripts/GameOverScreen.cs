@@ -7,6 +7,7 @@ using UnityEngine.UI;
 public sealed class GameOverScreen : MonoBehaviour
 {
     private const string BestDistanceKey = "Nightmares.BestDistanceMeters";
+    public static int BestDistanceMeters => PlayerPrefs.GetInt(BestDistanceKey, 0);
 
     [SerializeField] private TMP_Text distanceLabel;
     [SerializeField] private TMP_Text recordLabel;
@@ -16,7 +17,7 @@ public sealed class GameOverScreen : MonoBehaviour
     public void Show(float distanceMeters)
     {
         int distance = Mathf.Max(0, Mathf.FloorToInt(distanceMeters));
-        int best = PlayerPrefs.GetInt(BestDistanceKey, 0);
+        int best = BestDistanceMeters;
         bool newRecord = distance > best;
         if (newRecord)
         {

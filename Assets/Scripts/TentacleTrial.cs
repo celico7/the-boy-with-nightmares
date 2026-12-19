@@ -11,6 +11,7 @@ public sealed class TentacleTrial : MonoBehaviour
     [SerializeField] private PlayerController player;
     [SerializeField] private Transform barrel;
     [SerializeField] private Transform barrier;
+    [SerializeField] private bool showOpeningInstructions = true;
     [SerializeField] private Transform cemeteryEntry;
     [SerializeField] private Transform exit;
     [SerializeField] private Transform pursuer;
@@ -171,9 +172,9 @@ public sealed class TentacleTrial : MonoBehaviour
         string message;
         if (!inCemetery)
         {
-            if (runnerX <= barrel.position.x + 1f)
+            if (showOpeningInstructions && runnerX <= barrel.position.x + 1f)
                 message = "Flèche haut · saute par-dessus le tonneau";
-            else if (runnerX <= barrier.position.x + 1f)
+            else if (showOpeningInstructions && runnerX <= barrier.position.x + 1f)
                 message = "Flèche bas · glisse sous la barrière";
             else
                 message = "";
